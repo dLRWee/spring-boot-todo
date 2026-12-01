@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Todo</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1f2430; --muted: #7a8194;
+    --border: #e3e6ec; --accent: #4f46e5; --accent-hover: #4338ca;
+    --danger: #dc2626; --ok: #16a34a; --warn: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161c; --card: #1d2029; --text: #e8eaf0; --muted: #8a91a5;
+      --border: #2b303d; --accent: #7c75ff; --accent-hover: #918bff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .container { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { margin: 0 0 24px; font-size: 28px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px;
+  }
+  form.task-form { display: grid; gap: 10px; margin-bottom: 20px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 140px; }
+  input, textarea, select {
+    width: 100%; padding: 9px 11px; font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+  }
+  input:focus, textarea:focus, select:focus {
+    outline: 2px solid var(--accent); outline-offset: -1px;
+  }
+  textarea { resize: vertical; min-height: 64px; }
+  label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px; padding: 8px 14px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-hover); }
+  button.danger:hover { border-color: var(--danger); color: var(--danger); }
+  button.small { padding: 4px 10px; font-size: 14px; }
+  .toolbar {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .filters { display: flex; gap: 6px; }
+  .filters button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .sort { width: auto; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  li.task { display: flex; gap: 12px; align-items: flex-start; }
+  li.task input[type=checkbox] { width: 20px; height: 20px; margin-top: 3px; flex: none; accent-color: var(--accent); }
+  .task-body { flex: 1; min-width: 0; }
+  .task-title { font-weight: 600; word-break: break-word; }
+  .task.closed .task-title { text-decoration: line-through; color: var(--muted); }
+  .task-content { color: var(--muted); white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+  .meta { font-size: 13px; color: var(--muted); margin-top: 6px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .overdue { color: var(--danger); font-weight: 600; }
+  .actions { display: flex; gap: 6px; flex: none; }
+  .empty { text-align: center; color: var(--muted); padding: 32px 0; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: var(--danger); color: #fff; padding: 10px 16px; border-radius: 8px;
+    opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 90vw;
+  }
+  .toast.show { opacity: 1; }
+  dialog {
+    border: 1px solid var(--border); border-radius: 12px; padding: 20px;
+    background: var(--card); color: var(--text); width: min(520px, 92vw);
+  }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog form { display: grid; gap: 10px; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>📝 Todo</h1>
+
+  <form id="createForm" class="card task-form">
+    <input name="title" placeholder="What needs to be done?" maxlength="200" required>
+    <textarea name="content" placeholder="Details (optional)"></textarea>
+    <div class="row">
+      <label class="field">Due date (optional)
+        <input type="datetime-local" name="dueDate">
+      </label>
+      <label class="field">Status
+        <select name="status">
+          <option value="OPEN">Open</option>
+          <option value="CLOSED">Closed</option>
+        </select>
+      </label>
+    </div>
+    <div><button class="primary" type="submit">Add task</button></div>
+  </form>
+
+  <div class="toolbar">
+    <div class="filters" id="filters">
+      <button data-filter="ALL" class="active">All</button>
+      <button data-filter="OPEN">Open</button>
+      <button data-filter="CLOSED">Closed</button>
+    </div>
+    <select id="sort" class="sort">
+      <option value="created,desc">Newest first</option>
+      <option value="created,asc">Oldest first</option>
+      <option value="dueDate,asc">Due date ↑</option>
+      <option value="dueDate,desc">Due date ↓</option>
+      <option value="title,asc">Title A–Z</option>
+    </select>
+  </div>
+
+  <ul id="list"></ul>
+</div>
+
+<dialog id="editDialog">
+  <form id="editForm" method="dialog">
+    <h2 style="margin:0">Edit task</h2>
+    <input name="title" maxlength="200" required>
+    <textarea name="content"></textarea>
+    <div class="row">
+      <label class="field">Due date
+        <input type="datetime-local" name="dueDate">
+      </label>
+      <label class="field">Status
+        <select name="status">
+          <option value="OPEN">Open</option>
+          <option value="CLOSED">Closed</option>
+        </select>
+      </label>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="cancelEdit">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const API = '/api/v1/tasks';
+const $ = (s) => document.querySelector(s);
+
+let tasks = [];
+let filter = 'ALL';
+let editingId = null;
+
+// ---------- helpers ----------
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 4000);
+}
+
+async function request(url, options = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json' },
+    ...options
+  });
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    try {
+      const body = await res.json();
+      msg = body.detail || body.message || msg;
+    } catch (_) {}
+    throw new Error(msg);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+// <input type=datetime-local> value (local time) -> ISO Instant, or null
+function toInstant(v) { return v ? new Date(v).toISOString() : null; }
+
+// ISO Instant -> value for <input type=datetime-local> (local time)
+function toLocalInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const fmt = (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+
+// ---------- API calls ----------
+async function loadTasks() {
+  try {
+    const sort = $('#sort').value;
+    tasks = await request(`${API}?sort=${encodeURIComponent(sort)}`);
+    render();
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- render ----------
+function render() {
+  const list = $('#list');
+  list.innerHTML = '';
+  const visible = tasks.filter(t => filter === 'ALL' || t.status === filter);
+
+  if (!visible.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'No tasks here yet.';
+    list.appendChild(li);
+    return;
+  }
+
+  for (const t of visible) {
+    const closed = t.status === 'CLOSED';
+    const overdue = !closed && t.dueDate && new Date(t.dueDate) < new Date();
+
+    const li = document.createElement('li');
+    li.className = 'card task' + (closed ? ' closed' : '');
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = closed;
+    cb.title = closed ? 'Reopen' : 'Mark as done';
+    cb.addEventListener('change', () => toggle(t));
+
+    const body = document.createElement('div');
+    body.className = 'task-body';
+
+    const title = document.createElement('div');
+    title.className = 'task-title';
+    title.textContent = t.title;
+    body.appendChild(title);
+
+    if (t.content) {
+      const c = document.createElement('div');
+      c.className = 'task-content';
+      c.textContent = t.content;
+      body.appendChild(c);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    if (t.dueDate) {
+      const d = document.createElement('span');
+      if (overdue) d.className = 'overdue';
+      d.textContent = `⏰ ${fmt(t.dueDate)}${overdue ? ' (overdue)' : ''}`;
+      meta.appendChild(d);
+    }
+    const cr = document.createElement('span');
+    cr.textContent = `Created ${fmt(t.created)}`;
+    meta.appendChild(cr);
+    body.appendChild(meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const edit = document.createElement('button');
+    edit.className = 'small';
+    edit.textContent = 'Edit';
+    edit.addEventListener('click', () => openEdit(t));
+    const del = document.createElement('button');
+    del.className = 'small danger';
+    del.textContent = 'Delete';
+    del.addEventListener('click', () => remove(t));
+    actions.append(edit, del);
+
+    li.append(cb, body, actions);
+    list.appendChild(li);
+  }
+}
+
+// ---------- actions ----------
+async function toggle(t) {
+  try {
+    await request(`${API}/${t.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        title: t.title,
+        status: t.status === 'OPEN' ? 'CLOSED' : 'OPEN',
+        content: t.content,
+        dueDate: t.dueDate
+      })
+    });
+    await loadTasks();
+  } catch (e) { toast(e.message); render(); }
+}
+
+async function remove(t) {
+  if (!confirm(`Delete "${t.title}"?`)) return;
+  try {
+    await request(`${API}/${t.id}`, { method: 'DELETE' });
+    await loadTasks();
+  } catch (e) { toast(e.message); }
+}
+
+function openEdit(t) {
+  editingId = t.id;
+  const f = $('#editForm');
+  f.title.value = t.title;
+  f.content.value = t.content || '';
+  f.dueDate.value = toLocalInput(t.dueDate);
+  f.status.value = t.status;
+  $('#editDialog').showModal();
+}
+
+// ---------- events ----------
+$('#createForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await request(API, {
+      method: 'POST',
+      body: JSON.stringify({
+        title: f.title.value,
+        status: f.status.value,
+        content: f.content.value,
+        dueDate: toInstant(f.dueDate.value)
+      })
+    });
+    f.reset();
+    await loadTasks();
+  } catch (err) { toast(err.message); }
+});
+
+$('#editForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await request(`${API}/${editingId}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        title: f.title.value,
+        status: f.status.value,
+        content: f.content.value,
+        dueDate: toInstant(f.dueDate.value)
+      })
+    });
+    $('#editDialog').close();
+    await loadTasks();
+  } catch (err) { toast(err.message); }
+});
+
+$('#cancelEdit').addEventListener('click', () => $('#editDialog').close());
+$('#sort').addEventListener('change', loadTasks);
+$('#filters').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-filter]');
+  if (!b) return;
+  filter = b.dataset.filter;
+  document.querySelectorAll('#filters button').forEach(x => x.classList.toggle('active', x === b));
+  render();
+});
+
+loadTasks();
+</script>
+</body>
+</html>
